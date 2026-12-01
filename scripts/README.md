@@ -1,38 +1,82 @@
-# Database maintenance scripts
+# SQLite to Firebase Firestore migration
 
-The application is a single Next.js project. Its Node.js route handlers use
-MongoDB; configure `MONGODB_URI`, `MONGODB_DB_NAME`, and `JWT_SECRET` in the
-project-root `.env`. Do not commit that file or share its
-connection URI. Use the Atlas **Drivers** URI (not the `mongosh` command), and
-URL-encode reserved characters in the password.
+This migration copies `data/deepa_gold_fallback.sqlite` into the default
+Cloud Firestore database of a Firebase project. It does not host the website,
+or delete SQLite data.
 
-From the repository root:
+The script opens SQLite in read-only mode. It preserves each row's numeric
+`id` field and uses its string form as the Firestore document ID. SQLite values
+are copied without reshaping. The `password` field in `admins` is deliberately
+excluded; create admin sign-in accounts separately with Firebase Authentication.
 
-1. Install dependencies with `npm install`.
-2. Start the website and API together with `npm run dev`.
-3. Open `http://localhost:3000`.
+The inspected local backup currently contains:
 
-For production, run `npm run build` followed by `npm start`. Set `PORT` if
-port 3000 is already in use.
+| Collection | Rows |
+| --- | ---: |
+| admins | 1 |
+| banners | 0 |
+| categories | 8 |
+| inquiries | 0 |
+| product_images | 16 |
+| products | 8 |
+| rates | 6 |
+| services | 6 |
+| settings | 12 |
 
-The website and API run together using Next.js on Node.js. The API is served
-on the same origin under `/api`; its health endpoint is `/api/health`.
+These counts describe this local SQLite backup only.
 
-## Migrate SQLite data
+## Steps
 
-Keep `SQLITE_DB_PATH` pointed at the existing SQLite file for the one-time
-migration. Review source counts without connecting to Atlas using
-`npm run migrate:sqlite -- --dry-run`, then import with `npm run migrate:sqlite`.
+1. In the [Firebase Console](https://console.firebase.google.com/), create or
+   select a Firebase project.
+2. Open **Build → Firestore Database → Create database**. Choose **Production
+   mode**, select a location, and create the default `(default)` database.
+   The location cannot be changed later. This creates a database only; it does
+   not host the website.
+3. Add the Firebase project ID to the project-root `.env`:
 
-The migration preserves SQLite numeric IDs and admin password hashes, uses
-MongoDB upserts so rerunning it does not overwrite existing Atlas documents,
-and does not delete or modify the SQLite source. Review the counts in Atlas
-before switching production traffic. The Next.js application creates MongoDB
-indexes when its API initializes.
+   ```dotenv
+   FIREBASE_PROJECT_ID=your-firebase-project-id
+   ```
 
-## Reset an admin password
+4. Configure local server credentials. Recommended for local development:
+   install the Google Cloud CLI and run:
 
-Run `npm run reset:admin-password` from the repository root. The command
-prompts for the admin username and a new password without displaying the
-password as you type. It updates that account in MongoDB using the connection
-settings in `.env`.
+   ```powershell
+   gcloud auth application-default login
+   ```
+
+   The signed-in Google account must have permission to write Firestore data
+   in this project. Alternatively, use a service-account JSON file kept outside
+   the repository and set `GOOGLE_APPLICATION_CREDENTIALS` in `.env` to its
+   path. Never commit or share the service-account key.
+5. In PowerShell, inspect the source counts without connecting to Firebase:
+
+   ```powershell
+   npm.cmd run migrate:firestore -- --inspect
+   ```
+
+6. Check Firebase credentials and confirm the destination collections are
+   empty. This command does not write any records:
+
+   ```powershell
+   npm.cmd run migrate:firestore -- --dry-run
+   ```
+
+   The script refuses to overwrite data. If a target collection is not empty,
+   stop and decide how to handle it before importing.
+7. When the dry run is correct, perform the import:
+
+   ```powershell
+   npm.cmd run migrate:firestore -- --apply
+   ```
+
+8. In Firebase Console, open **Firestore Database → Data** and verify the
+   collection document counts match the SQLite summary above. Keep the SQLite
+   backup until you have verified the imported data.
+
+The import uses a single Firestore batch and is limited to 500 rows; this
+backup contains 57. `--dry-run` is the default if no mode is supplied.
+
+This script imports data only. The website's data/admin API routes remain
+disabled until a separate Firebase-backed API implementation is added.

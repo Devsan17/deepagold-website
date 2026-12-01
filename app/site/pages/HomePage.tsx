@@ -20,6 +20,13 @@ interface HomeData {
   error: string;
 }
 
+interface Banner {
+  id: number;
+  title: string;
+  image_url: string;
+  display_order: number;
+}
+
 const initialData: HomeData = {
   products: [], categories: [], settings: {}, error: '',
 };
@@ -91,7 +98,9 @@ function AnimatedStatNumber({
 
 export default function HomePage() {
   const [data, setData] = useState(initialData);
+  const [banners, setBanners] = useState<Banner[]>([]);
   const [heroImageIndex, setHeroImageIndex] = useState(0);
+  const heroSlides = banners;
   useEffect(() => {
     Promise.all([
       apiGet<{ products: Product[] }>('/api/products?action=featured&limit=8'),
@@ -108,25 +117,40 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || jewelImages.length < 2) return;
+    let active = true;
+    apiGet<{ banners: Banner[] }>('/api/banners')
+      .then((result) => {
+        if (active) setBanners(result.banners);
+      })
+      .catch((error: unknown) => console.error('Unable to load homepage banners.', error));
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || heroSlides.length < 2) return;
 
     let nextImageIndex = 1;
     let preloadedImage = new Image();
-    preloadedImage.src = jewelImages[nextImageIndex];
+    preloadedImage.src = heroSlides[nextImageIndex].image_url;
     const interval = window.setInterval(() => {
-      setHeroImageIndex((currentIndex) => (currentIndex + 1) % jewelImages.length);
-      nextImageIndex = (nextImageIndex + 1) % jewelImages.length;
+      setHeroImageIndex((currentIndex) => (currentIndex + 1) % heroSlides.length);
+      nextImageIndex = (nextImageIndex + 1) % heroSlides.length;
       preloadedImage = new Image();
-      preloadedImage.src = jewelImages[nextImageIndex];
+      preloadedImage.src = heroSlides[nextImageIndex].image_url;
     }, 4000);
 
     return () => window.clearInterval(interval);
-  }, []);
+  }, [heroSlides]);
 
   const settings = data.settings;
+  const activeHeroIndex = heroSlides.length ? heroImageIndex % heroSlides.length : 0;
+  const activeHeroSlide = heroSlides[activeHeroIndex];
   return (
     <>
-      <section className="hero hero--home">
+      <section className={`hero hero--home${activeHeroSlide ? '' : ' hero--home-no-banners'}`}>
         <div className="hero-copy">
           <span className="eyebrow">{settings.brand_tagline || 'Gold Jewellery for Every Occasion'}</span>
           <h1>{settings.hero_headline || <>Jewellery for Life’s <em>Special Moments</em></>}</h1>
@@ -141,18 +165,18 @@ export default function HomePage() {
             <div><strong><AnimatedStatNumber value={2010} delay={240} /></strong><span>Established in Belthangady</span></div>
           </div>
         </div>
-        <div className="hero-image">
+        {activeHeroSlide && <div className="hero-image">
           <img
-            key={heroImageIndex}
+            key={activeHeroSlide.id}
             className="hero-image-primary"
-            src={jewelImages[heroImageIndex]}
-            alt="Gold jewellery from the Deepa Gold collection"
-            fetchPriority={heroImageIndex === 0 ? 'high' : undefined}
+            src={activeHeroSlide.image_url}
+            alt={`${activeHeroSlide.title} from the Deepa Gold collection`}
+            fetchPriority={activeHeroIndex === 0 ? 'high' : undefined}
           />
           <span className="hero-image-label"><i /> DEEPA GOLD <span>JEWELLERY</span></span>
           <div className="hero-image-note"><span aria-hidden="true">✦</span><div><strong>Made to be treasured</strong><small>Handcrafted heirlooms</small></div></div>
-          <div className="hero-image-caption"><span>{String(heroImageIndex + 1).padStart(2, '0')} <i /> {String(jewelImages.length).padStart(2, '0')}</span> A legacy in every detail</div>
-        </div>
+          <div className="hero-image-caption"><span>{String(activeHeroIndex + 1).padStart(2, '0')} <i /> {String(heroSlides.length).padStart(2, '0')}</span> {activeHeroSlide.title}</div>
+        </div>}
       </section>
 
       <section className="showpiece-section" aria-labelledby="showpiece-title">

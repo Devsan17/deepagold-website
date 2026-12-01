@@ -44,7 +44,7 @@ function AdminLogin({ onLogin }: { onLogin: (admin: AdminIdentity) => void }) {
         </Link>
         <h1>Administrator Sign In</h1>
         {error && <p className="error-message" role="alert">{error}</p>}
-        <label>Username<input autoComplete="username" required value={username} onChange={(e) => setUsername(e.target.value)} /></label>
+        <label>Email or username<input autoComplete="username" required value={username} onChange={(e) => setUsername(e.target.value)} /></label>
         <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in securely'}</button>
         <Link to="/">← Return to the website</Link>
@@ -72,6 +72,7 @@ function AdminShell({
           <NavLink to="/admin/products">Products</NavLink>
           <NavLink to="/admin/categories">Categories</NavLink>
           <NavLink to="/admin/services">Services</NavLink>
+          <NavLink to="/admin/banners">Banners</NavLink>
           <NavLink to="/admin/rates">Bullion rates</NavLink>
           <NavLink to="/admin/inquiries">Inquiries</NavLink>
           <NavLink to="/admin/settings">Store settings</NavLink>
@@ -86,7 +87,7 @@ function AdminShell({
       <main className="admin-content">
         <Routes>
           <Route path="dashboard" element={<AdminDashboard />} />
-          {['products', 'categories', 'services', 'rates', 'inquiries', 'settings'].map((section) => (
+          {['products', 'categories', 'services', 'banners', 'rates', 'inquiries', 'settings'].map((section) => (
             <Route
               key={section}
               path={section}

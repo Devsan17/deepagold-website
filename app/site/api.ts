@@ -11,11 +11,12 @@ export async function apiRequest<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const response = await fetch(path, {
     method,
     credentials: 'include',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined || isFormData ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {

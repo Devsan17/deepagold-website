@@ -4,12 +4,13 @@ import { apiGet, apiRequest } from '../../api';
 import { jewelImage, shopImage } from '../../site-images';
 
 type Row = Record<string, unknown> & { id?: number };
-type Section = 'products' | 'categories' | 'services' | 'rates' | 'inquiries' | 'settings';
+type Section = 'products' | 'categories' | 'services' | 'banners' | 'rates' | 'inquiries' | 'settings';
 
 const titles: Record<Section, string> = {
   products: 'Jewellery inventory',
   categories: 'Collections & categories',
   services: 'Store services',
+  banners: 'Homepage banners',
   rates: 'Daily bullion rates',
   inquiries: 'Customer inquiries',
   settings: 'Store settings',
@@ -18,6 +19,7 @@ export default function AdminManagementPage({ section }: { section: string }) {
   if (section === 'products') return <ProductsManager />;
   if (section === 'categories') return <CategoriesManager />;
   if (section === 'services') return <ServicesManager />;
+  if (section === 'banners') return <BannersManager />;
   if (section === 'rates') return <RatesManager />;
   if (section === 'inquiries') return <InquiriesManager />;
   if (section === 'settings') return <SettingsManager />;
@@ -387,6 +389,164 @@ function RatesManager() {
         </div>;
       })}
     </div>
+  </PageFrame>;
+}
+
+const maximumBannerFileSize = 5 * 1024 * 1024;
+const maximumStoredBannerSize = 600 * 1024;
+
+function blobDataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Could not read the compressed banner image.'));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the compressed banner image.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function compressBannerImage(file: File) {
+  if (file.size > maximumBannerFileSize) {
+    throw new Error('Choose an image smaller than 5 MB.');
+  }
+
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Your browser could not prepare the banner image.');
+
+    for (const maximumDimension of [1600, 1280, 1024, 800]) {
+      const scale = Math.min(1, maximumDimension / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      for (const quality of [0.85, 0.75, 0.65, 0.55, 0.45]) {
+        const blob = await new Promise<Blob | null>((resolve) => {
+          canvas.toBlob(resolve, 'image/jpeg', quality);
+        });
+        if (!blob || blob.type !== 'image/jpeg') {
+          throw new Error('Your browser could not compress the banner image.');
+        }
+        if (blob.size <= maximumStoredBannerSize) return blobDataUrl(blob);
+      }
+    }
+  } finally {
+    bitmap.close();
+  }
+
+  throw new Error('This image cannot be compressed below 600 KB. Choose another image.');
+}
+
+function BannersManager() {
+  const state = useAdminList<Row>('/api/admin/banners', 'banners');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [title, setTitle] = useState('');
+  const [displayOrder, setDisplayOrder] = useState('0');
+  const [isActive, setIsActive] = useState(true);
+  const [image, setImage] = useState<File | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const [hasImageData, setHasImageData] = useState(false);
+
+  function startCreate() {
+    setFormOpen(true);
+    setEditingId(null);
+    setTitle('');
+    setDisplayOrder(String(Math.max(0, ...state.rows.map((row) => Number(row.display_order) || 0)) + 1));
+    setIsActive(true);
+    setImage(null);
+    setHasImageData(false);
+    setFileInputKey((key) => key + 1);
+    state.setError('');
+  }
+
+  function startEdit(banner: Row) {
+    setFormOpen(true);
+    setEditingId(Number(banner.id));
+    setTitle(String(banner.title ?? ''));
+    setDisplayOrder(String(banner.display_order ?? 0));
+    setIsActive(Boolean(Number(banner.is_active)));
+    setImage(null);
+    setHasImageData(String(banner.image_url ?? '').startsWith('data:image/jpeg;base64,'));
+    setFileInputKey((key) => key + 1);
+    state.setError('');
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if ((!editingId || !hasImageData) && !image) {
+      state.setError('Choose an image for the new banner.');
+      return;
+    }
+    const formData = new FormData();
+    formData.set('title', title);
+    formData.set('display_order', displayOrder);
+    formData.set('is_active', isActive ? '1' : '0');
+    try {
+      if (image) formData.set('image_data', await compressBannerImage(image));
+      const path = editingId ? `/api/admin/banners/${editingId}` : '/api/admin/banners';
+      await apiRequest(path, editingId ? 'PATCH' : 'POST', formData);
+      state.setMessage(editingId ? 'Banner updated.' : 'Banner uploaded.');
+      setFormOpen(false);
+      setEditingId(null);
+      setImage(null);
+      setHasImageData(false);
+      await state.reload();
+    } catch (reason) {
+      state.setError(reason instanceof Error ? reason.message : 'Could not save banner.');
+    }
+  }
+
+  async function remove(banner: Row) {
+    if (!window.confirm(`Delete the "${String(banner.title)}" banner and its image?`)) return;
+    try {
+      await apiRequest(`/api/admin/banners/${banner.id}`, 'DELETE');
+      state.setMessage('Banner deleted.');
+      if (editingId === Number(banner.id)) {
+        setEditingId(null);
+        setFormOpen(false);
+      }
+      await state.reload();
+    } catch (reason) {
+      state.setError(reason instanceof Error ? reason.message : 'Could not delete banner.');
+    }
+  }
+
+  return <PageFrame section="banners">
+    <Feedback error={state.error} message={state.message} />
+    <p>Banner images are compressed and stored directly in the Firestore <code>banners</code> collection (up to 600 KB each). JPG, PNG, and WebP uploads up to 5 MB are supported.</p>
+    {!formOpen && <button className="button primary" type="button" onClick={startCreate}>＋ Add banner</button>}
+    {formOpen && <form className="admin-card admin-form" onSubmit={save}>
+      <h2>{editingId ? 'Edit banner' : 'Add banner'}</h2>
+      <div className="form-grid">
+        <label>Banner title<input required maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <label>Display order<input required type="number" min="0" step="1" value={displayOrder} onChange={(event) => setDisplayOrder(event.target.value)} /></label>
+        <label className="full-width">Image {editingId && hasImageData ? '(optional; choose a new file to replace it)' : ''}
+          <input key={fileInputKey} required={!editingId || !hasImageData} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} />
+        </label>
+        <label className="check-label"><input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} /> Active on homepage</label>
+      </div>
+      <div className="admin-form-actions">
+        <button className="button primary">{editingId ? 'Save banner' : 'Upload banner'}</button>
+        <button type="button" onClick={() => { setEditingId(null); setImage(null); setFormOpen(false); }}>Cancel</button>
+      </div>
+    </form>}
+    <div className="admin-table-wrap">{state.rows.map((banner) => (
+      <div className="admin-product-row" key={banner.id}>
+        {banner.image_url
+          ? <img src={String(banner.image_url)} alt="" />
+          : <span>Upload an image to replace this banner.</span>}
+        <div className="grow"><strong>{String(banner.title ?? '')}</strong><small>Order {String(banner.display_order)} · {Number(banner.is_active) ? 'Active' : 'Hidden'}</small></div>
+        <button type="button" onClick={() => startEdit(banner)}>Edit</button>
+        <button type="button" className="danger-link" onClick={() => void remove(banner)}>Delete</button>
+      </div>
+    ))}{!state.rows.length && !state.loading && <p className="empty-state">No banners added yet.</p>}</div>
   </PageFrame>;
 }
 
