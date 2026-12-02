@@ -34,3 +34,5 @@ with respect to SQLite and defaults to a dry run.
 
 Use `.env.example` as the configuration template. Never commit `.env`,
 `node_modules`, or generated build output; these are excluded by `.gitignore`.
+
+updated 1
