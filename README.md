@@ -31,6 +31,11 @@ use Cloud Firestore.
    matches that user's email. The profile's `username` also works on the login
    form when it is set.
 
+On Vercel, include `--experimental-require-module` in `NODE_OPTIONS` and
+redeploy. Firebase Admin 14 currently loads the ES module `jose` through
+CommonJS `require()`. Vercel disables this interop by default.
+[Vercel Node.js runtime configuration](https://vercel.com/docs/functions/runtimes/node-js/advanced-node-configuration#experimental-nodejs-require-of-es-module)
+
 ## Homepage banners
 
 Homepage banner images are compressed and stored directly in each Firestore
