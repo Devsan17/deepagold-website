@@ -794,7 +794,8 @@ async function adminProfile(email: string) {
 }
 
 export async function signInAdmin(username: string, password: string) {
-  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  const { FIREBASE_API_KEY, NEXT_PUBLIC_FIREBASE_API_KEY } = process.env;
+  const apiKey = FIREBASE_API_KEY?.trim() || NEXT_PUBLIC_FIREBASE_API_KEY?.trim();
   if (!apiKey) throw new ApiError('Firebase Authentication API key is not configured.', 500);
   let email = text(username);
   if (!email.includes('@')) {
@@ -808,7 +809,27 @@ export async function signInAdmin(username: string, password: string) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password, returnSecureToken: true }),
   });
-  if (!response.ok) throw new ApiError('Invalid username or password.', 401);
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+    switch (failure?.error?.message) {
+      case 'EMAIL_NOT_FOUND':
+      case 'INVALID_EMAIL':
+      case 'INVALID_PASSWORD':
+      case 'INVALID_LOGIN_CREDENTIALS':
+      case 'USER_DISABLED':
+        throw new ApiError('Invalid username or password.', 401);
+      case 'OPERATION_NOT_ALLOWED':
+      case 'PASSWORD_LOGIN_DISABLED':
+        throw new ApiError('Enable Email/Password sign-in in Firebase Authentication.', 503);
+      case 'TOO_MANY_ATTEMPTS_TRY_LATER':
+        throw new ApiError('Too many sign-in attempts. Try again later.', 429);
+    }
+    if (response.status === 429) {
+      throw new ApiError('Too many sign-in attempts. Try again later.', 429);
+    }
+    console.error('Firebase password sign-in request failed with status', response.status);
+    throw new ApiError('Firebase Authentication is unavailable. Contact the site administrator.', 502);
+  }
   const result = await response.json() as { idToken?: unknown; email?: unknown };
   const idToken = text(result.idToken);
   const authEmail = text(result.email, email);

@@ -14,11 +14,24 @@ If port 3000 is already in use, set `PORT` before starting the server.
 For production, run `npm run build` and then `npm start`.
 
 The API health check is available at `/api/health`. Public data and admin APIs
-use Cloud Firestore. Configure `FIREBASE_PROJECT_ID` and Google Application
-Default Credentials (or `GOOGLE_APPLICATION_CREDENTIALS`) for server access,
-and set `NEXT_PUBLIC_FIREBASE_API_KEY` for Firebase Authentication sign-in.
-Enable Email/Password in Firebase Authentication and ensure the sign-in email
-matches an admin profile in the Firestore `admins` collection.
+use Cloud Firestore.
+
+## Firebase admin sign-in
+
+1. Set `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` to the project ID and Web API
+   key from the same Firebase project. Existing deployments can also use
+   `NEXT_PUBLIC_FIREBASE_API_KEY`.
+2. Locally, set `GOOGLE_APPLICATION_CREDENTIALS` to the path to a service
+   account JSON file. Application Default Credentials also work when authorized
+   for both Firestore and Firebase Authentication. On Vercel, set
+   `FIREBASE_SERVICE_ACCOUNT_JSON` to the full service account JSON as a sensitive
+   environment variable and redeploy the application.
+3. In Firebase Authentication, enable Email/Password and create the admin user.
+   In Firestore, ensure the `admins` collection contains a profile whose `email`
+   matches that user's email. The profile's `username` also works on the login
+   form when it is set.
+
+## Homepage banners
 
 Homepage banner images are compressed and stored directly in each Firestore
 document in the `banners` collection, with their title, order, and active status.
