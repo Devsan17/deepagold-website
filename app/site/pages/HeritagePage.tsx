@@ -35,7 +35,7 @@ export default function HeritagePage() {
           <h2>Built on experience, earned through trust</h2>
         </div>
         <div className="purity-grid">
-          <article><span>✧</span><h3>30+ Years of Industry Mastery</h3><p>Founder B. Naresh V. Baliga brings three decades of retail jewellery experience, product knowledge, market insight, and quality assurance.</p></article>
+          <article><span>✧</span><h3>45+ Years of Industry Mastery</h3><p>Founder B. Naresh V. Baliga brings three decades of retail jewellery experience, product knowledge, market insight, and quality assurance.</p></article>
           <article><span>◇</span><h3>8,000+ Happy Customers</h3><p>A loyal community of patrons and multi-generational families trusts Deepa Gold for weddings, festivals, and everyday elegance.</p></article>
           <article><span>↻</span><h3>16-Year Legacy of Trust</h3><p>Since 2010, we have served Belthangady with consistent excellence, ethical business standards, and no compromise on gold purity.</p></article>
         </div>
