@@ -167,12 +167,12 @@ export async function listPublicProducts(params: URLSearchParams) {
       slug: text(raw.slug),
       image_url: text(raw.image_url),
       category_id: raw.category_id === null ? null : number(raw.category_id),
+      purity: text(raw.purity),
     }, categories);
     const priceData = priceFor(product, rateRows, gst);
     const publicProduct = product.details_pending_confirmation
       ? { ...product, price_data: null, final_price: null, price_formatted: '' }
       : { ...product, price_data: priceData, final_price: priceData.final_price, price_formatted: formatPrice(priceData.final_price) };
-    delete publicProduct.purity;
     return { ...publicProduct, calculated_price_data: priceData };
   });
   if (action === 'suggestions' && search) {
@@ -233,7 +233,8 @@ export async function listPublicProducts(params: URLSearchParams) {
   const page = Math.max(1, number(params.get('page') ?? 1, 1));
   const limit = Math.min(50, Math.max(1, number(params.get('limit') ?? 12, 12)));
   const start = (page - 1) * limit;
-  const products = filtered.slice(start, start + limit).map(({ calculated_price_data, ...product }) => product);
+  const products = filtered.slice(start, start + limit)
+    .map(({ calculated_price_data, purity, ...product }) => product);
   const total = filtered.length;
   return {
     success: true,
@@ -266,6 +267,7 @@ export async function getPublicProduct(slug: string) {
     slug: text(raw.slug),
     image_url: text(raw.image_url),
     category_id: raw.category_id === null ? null : number(raw.category_id),
+    purity: text(raw.purity),
   }, categories);
   const priceData = priceFor(product, rateRows, number(settings.gst_percent, 3));
   const images = sortRows((await rows('product_images')).filter((image) =>
@@ -277,8 +279,8 @@ export async function getPublicProduct(slug: string) {
       ? { price_data: null, final_price: null, price_formatted: '' }
       : { price_data: priceData, final_price: priceData.final_price, price_formatted: formatPrice(priceData.final_price) }),
   };
-  delete result.purity;
-  const categorySlug = getCuratedProductCategorySlug(number(raw.id)) ?? text(result.category_slug);
+  const { purity, ...publicResult } = result;
+  const categorySlug = getCuratedProductCategorySlug(number(raw.id)) ?? text(publicResult.category_slug);
   const related = sortRows(
     productRows.filter((item) => flag(item.is_available) && number(item.id) !== number(raw.id)),
     'created_at',
@@ -292,13 +294,14 @@ export async function getPublicProduct(slug: string) {
         slug: text(item.slug),
         image_url: text(item.image_url),
         category_id: item.category_id === null ? null : number(item.category_id),
+        purity: text(item.purity),
       }, categories);
       const relatedPrice = priceFor(presented, rateRows, number(settings.gst_percent, 3));
       const relatedProduct = presented.details_pending_confirmation
         ? { ...presented, price_data: null, final_price: null, price_formatted: '' }
         : { ...presented, price_data: relatedPrice, final_price: relatedPrice.final_price, price_formatted: formatPrice(relatedPrice.final_price) };
-      delete relatedProduct.purity;
-      return relatedProduct;
+      const { purity, ...publicRelatedProduct } = relatedProduct;
+      return publicRelatedProduct;
     })
     .filter((item) => text(item.category_slug) === categorySlug)
     .slice(0, 4);
