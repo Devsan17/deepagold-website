@@ -27,6 +27,7 @@ function slugify(value: string) {
 function publicRecord(record: JsonRecord): JsonRecord {
   const result = { ...record };
   delete result._id;
+  delete result.sku;
   return result;
 }
 
@@ -169,14 +170,15 @@ export async function listPublicProducts(params: URLSearchParams) {
     }, categories);
     const priceData = priceFor(product, rateRows, gst);
     const publicProduct = product.details_pending_confirmation
-      ? { ...product, price_data: null, final_price: null, price_formatted: 'Enquire for current price' }
+      ? { ...product, price_data: null, final_price: null, price_formatted: '' }
       : { ...product, price_data: priceData, final_price: priceData.final_price, price_formatted: formatPrice(priceData.final_price) };
+    delete publicProduct.purity;
     return { ...publicProduct, calculated_price_data: priceData };
   });
   if (action === 'suggestions' && search) {
     const suggestions = presented
       .filter((product) => [
-        product.name, product.slug, product.sku, product.description, product.category_name,
+        product.name, product.slug, product.description, product.category_name,
       ].some((value) => text(value).toLowerCase().includes(search)))
       .slice(0, 6)
       .map((product) => ({
@@ -184,7 +186,6 @@ export async function listPublicProducts(params: URLSearchParams) {
         name: product.name,
         slug: product.slug,
         image_url: product.image_url,
-        purity: product.details_pending_confirmation ? null : product.purity,
         price_formatted: product.price_formatted,
       }));
     return { success: true, suggestions };
@@ -194,7 +195,7 @@ export async function listPublicProducts(params: URLSearchParams) {
     : presented;
   if (search) {
     filtered = filtered.filter((product) =>
-      [product.name, product.slug, product.description, product.sku, product.category_name]
+      [product.name, product.slug, product.description, product.category_name]
         .some((value) => text(value).toLowerCase().includes(search)));
   }
   if (categoryFilter && categoryFilter !== 'all') {
@@ -273,9 +274,10 @@ export async function getPublicProduct(slug: string) {
     ...product,
     images,
     ...(product.details_pending_confirmation
-      ? { price_data: null, final_price: null, price_formatted: 'Enquire for current price' }
+      ? { price_data: null, final_price: null, price_formatted: '' }
       : { price_data: priceData, final_price: priceData.final_price, price_formatted: formatPrice(priceData.final_price) }),
   };
+  delete result.purity;
   const categorySlug = getCuratedProductCategorySlug(number(raw.id)) ?? text(result.category_slug);
   const related = sortRows(
     productRows.filter((item) => flag(item.is_available) && number(item.id) !== number(raw.id)),
@@ -292,9 +294,11 @@ export async function getPublicProduct(slug: string) {
         category_id: item.category_id === null ? null : number(item.category_id),
       }, categories);
       const relatedPrice = priceFor(presented, rateRows, number(settings.gst_percent, 3));
-      return presented.details_pending_confirmation
-        ? { ...presented, price_data: null, final_price: null, price_formatted: 'Enquire for current price' }
+      const relatedProduct = presented.details_pending_confirmation
+        ? { ...presented, price_data: null, final_price: null, price_formatted: '' }
         : { ...presented, price_data: relatedPrice, final_price: relatedPrice.final_price, price_formatted: formatPrice(relatedPrice.final_price) };
+      delete relatedProduct.purity;
+      return relatedProduct;
     })
     .filter((item) => text(item.category_slug) === categorySlug)
     .slice(0, 4);
@@ -411,7 +415,7 @@ export async function listAdminProducts(search = '', category = 'all') {
   const categoryById = new Map(categoryRows.map((item) => [number(item.id), text(item.name)]));
   const query = search.trim().toLowerCase();
   const filtered = productRows.filter((product) => {
-    const matchesText = !query || [product.name, product.sku, product.description]
+    const matchesText = !query || [product.name, product.description]
       .some((value) => text(value).toLowerCase().includes(query));
     const matchesCategory = category === 'all' || number(product.category_id, -1) === number(category, -2);
     return matchesText && matchesCategory;
@@ -438,37 +442,58 @@ export async function getAdminProduct(id: number) {
   return { success: true, product: { ...publicRecord(product), images: images.map(publicRecord) } };
 }
 
-export async function createProduct(input: JsonRecord) {
-  const name = text(input.name);
-  if (!name) throw new ApiError('Product name is required.', 400);
-  const categoryId = number(input.category_id);
-  if (!categoryId) throw new ApiError('Select a category.', 400);
-  const sku = text(input.sku) || `AJ-${slugify(name).replace(/-/g, '').slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-5)}`;
-  if ((await rows('products')).some((product) => product.sku === sku)) {
-    throw new ApiError('A product with this SKU already exists.', 409);
+const adminImageDataPrefix = 'data:image/jpeg;base64,';
+const maximumAdminImageSize = 600 * 1024;
+
+function adminImageData(input: FormData, required: boolean) {
+  const value = input.get('image_data');
+  if (value === null) {
+    if (required) throw new ApiError('Choose an image file.', 400);
+    return null;
   }
+  if (typeof value !== 'string' || !value.startsWith(adminImageDataPrefix)) {
+    throw new ApiError('Images must be compressed as JPEG.', 400);
+  }
+  const encoded = value.slice(adminImageDataPrefix.length);
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    throw new ApiError('The image data is invalid.', 400);
+  }
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.length === 0 || bytes.length > maximumAdminImageSize || bytes.toString('base64') !== encoded) {
+    throw new ApiError('Choose an image compressed to 600 KB or less.', 400);
+  }
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    throw new ApiError('The uploaded image is not a valid JPEG.', 400);
+  }
+  return value;
+}
+
+export async function createProduct(input: FormData) {
+  const name = text(input.get('name'));
+  if (!name) throw new ApiError('Product name is required.', 400);
+  const categoryId = number(input.get('category_id'));
+  if (!categoryId) throw new ApiError('Select a category.', 400);
   const slug = await uniqueSlug('products', slugify(name));
-  const imageUrl = text(input.image_url);
-  const gallery = Array.isArray(input.gallery_urls) ? input.gallery_urls.map((url) => text(url)).filter(Boolean) : [];
-  const urls = [imageUrl, ...gallery].filter(Boolean);
+  const imageUrl = adminImageData(input, true) ?? '';
+  const urls = [imageUrl].filter(Boolean);
   const [id] = await allocateIds('products', 1);
   const imageIds = await allocateIds('product_images', urls.length);
   const createdAt = now();
   const product = {
-    _id: id, id, name, slug, sku, category_id: categoryId,
-    subcategory: text(input.subcategory), description: text(input.description),
-    purity: text(input.purity, '22K (91.6% Hallmark Gold)'),
-    metal_type: text(input.metal_type, 'Gold'),
-    weight_grams: number(input.weight_grams),
-    stone_details: text(input.stone_details),
-    making_charges_percent: number(input.making_charges_percent, 12),
-    flat_making_charge: number(input.flat_making_charge),
-    fixed_price: number(input.fixed_price),
-    is_fixed_price: flag(input.is_fixed_price),
+    _id: id, id, name, slug, category_id: categoryId,
+    subcategory: '', description: text(input.get('description')),
+    purity: text(input.get('purity'), '22K (91.6% Hallmark Gold)'),
+    metal_type: text(input.get('metal_type'), 'Gold'),
+    weight_grams: number(input.get('weight_grams')),
+    stone_details: '',
+    making_charges_percent: number(input.get('making_charges_percent'), 12),
+    flat_making_charge: 0,
+    fixed_price: 0,
+    is_fixed_price: 0,
     image_url: imageUrl,
-    is_featured: flag(input.is_featured),
-    is_new: flag(input.is_new ?? 1),
-    is_available: flag(input.is_available ?? 1),
+    is_featured: flag(input.get('is_featured')),
+    is_new: flag(input.get('is_new') ?? 1),
+    is_available: flag(input.get('is_available') ?? 1),
     created_at: createdAt,
     updated_at: createdAt,
   };
@@ -485,39 +510,42 @@ export async function createProduct(input: JsonRecord) {
   return { success: true, product_id: id, slug };
 }
 
-export async function updateProduct(id: number, input: JsonRecord) {
+export async function updateProduct(id: number, input: FormData) {
   const ref = getFirebaseFirestore().collection('products').doc(String(id));
-  if (!(await ref.get()).exists) throw new ApiError('Product not found.', 404);
-  const name = text(input.name);
+  const snapshot = await ref.get();
+  if (!snapshot.exists) throw new ApiError('Product not found.', 404);
+  const name = text(input.get('name'));
   if (!name) throw new ApiError('Product name is required.', 400);
+  const imageData = adminImageData(input, false);
+  const existing = snapshot.data() as JsonRecord;
   const update = {
     name,
-    sku: text(input.sku),
-    category_id: number(input.category_id),
-    subcategory: text(input.subcategory),
-    description: text(input.description),
-    purity: text(input.purity),
-    metal_type: text(input.metal_type),
-    weight_grams: number(input.weight_grams),
-    stone_details: text(input.stone_details),
-    making_charges_percent: number(input.making_charges_percent),
-    flat_making_charge: number(input.flat_making_charge),
-    fixed_price: number(input.fixed_price),
-    is_fixed_price: flag(input.is_fixed_price),
-    image_url: text(input.image_url),
-    is_featured: flag(input.is_featured),
-    is_new: flag(input.is_new),
-    is_available: flag(input.is_available),
+    category_id: number(input.get('category_id')),
+    subcategory: text(existing.subcategory),
+    description: text(input.get('description')),
+    purity: text(input.get('purity')),
+    metal_type: text(input.get('metal_type')),
+    weight_grams: number(input.get('weight_grams')),
+    stone_details: text(existing.stone_details),
+    making_charges_percent: number(input.get('making_charges_percent')),
+    flat_making_charge: number(existing.flat_making_charge),
+    fixed_price: number(existing.fixed_price),
+    is_fixed_price: number(existing.is_fixed_price),
+    image_url: imageData ?? text(existing.image_url),
+    is_featured: flag(input.get('is_featured')),
+    is_new: flag(input.get('is_new')),
+    is_available: flag(input.get('is_available')),
     updated_at: now(),
   };
   await ref.update(update);
-  if (Array.isArray(input.gallery_urls)) {
-    const existing = (await rows('product_images')).filter((image) => number(image.product_id) === id);
-    const urls = [text(input.image_url), ...input.gallery_urls.map((url) => text(url)).filter(Boolean)].filter(Boolean);
+  {
+    const existingImages = (await rows('product_images')).filter((image) => number(image.product_id) === id);
+    const primaryUrl = imageData ?? text(existing.image_url);
+    const urls = [primaryUrl].filter(Boolean);
     const imageIds = await allocateIds('product_images', urls.length);
     const db = getFirebaseFirestore();
     const batch = db.batch();
-    existing.forEach((image) => batch.delete(db.collection('product_images').doc(String(number(image.id)))));
+    existingImages.forEach((image) => batch.delete(db.collection('product_images').doc(String(number(image.id)))));
     urls.forEach((url, index) => batch.set(db.collection('product_images').doc(String(imageIds[index])), {
       _id: imageIds[index], id: imageIds[index], product_id: id,
       image_url: url, display_order: index + 1, created_at: now(),
@@ -567,28 +595,33 @@ export async function listAdminCategories() {
   };
 }
 
-export async function createCategory(input: JsonRecord) {
-  const name = text(input.name);
+export async function createCategory(input: FormData) {
+  const name = text(input.get('name'));
   if (!name) throw new ApiError('Category name is required.', 400);
-  const slug = await uniqueSlug('categories', slugify(text(input.slug) || name));
+  const slug = await uniqueSlug('categories', slugify(text(input.get('slug')) || name));
+  const imageData = adminImageData(input, true) ?? '';
   const [id] = await allocateIds('categories', 1);
   await getFirebaseFirestore().collection('categories').doc(String(id)).set({
-    _id: id, id, name, slug, description: text(input.description), image_url: text(input.image_url),
-    display_order: number(input.display_order), is_active: flag(input.is_active ?? 1), created_at: now(),
+    _id: id, id, name, slug, description: text(input.get('description')), image_url: imageData,
+    display_order: number(input.get('display_order')), is_active: flag(input.get('is_active') ?? 1), created_at: now(),
   });
   return { success: true, category_id: id };
 }
 
-export async function updateCategory(id: number, input: JsonRecord) {
+export async function updateCategory(id: number, input: FormData) {
   const ref = getFirebaseFirestore().collection('categories').doc(String(id));
-  if (!(await ref.get()).exists) throw new ApiError('Category not found.', 404);
-  const slug = slugify(text(input.slug) || text(input.name));
+  const snapshot = await ref.get();
+  if (!snapshot.exists) throw new ApiError('Category not found.', 404);
+  const name = text(input.get('name'));
+  const slug = slugify(text(input.get('slug')) || name);
   if ((await rows('categories')).some((item) => item.slug === slug && number(item.id) !== id)) {
     throw new ApiError('A category with this slug already exists.', 409);
   }
+  const existing = snapshot.data() as JsonRecord;
+  const imageData = adminImageData(input, false);
   await ref.update({
-    name: text(input.name), slug, description: text(input.description), image_url: text(input.image_url),
-    display_order: number(input.display_order), is_active: flag(input.is_active),
+    name, slug, description: text(input.get('description')), image_url: imageData ?? text(existing.image_url),
+    display_order: number(input.get('display_order')), is_active: flag(input.get('is_active')),
   });
   return { success: true };
 }
@@ -607,33 +640,87 @@ export async function listAdminServices() {
   return { success: true, services: sortRows(await rows('services'), 'display_order').map(publicRecord) };
 }
 
-export async function createService(input: JsonRecord) {
-  const title = text(input.title);
+const serviceImageDataPrefix = 'data:image/jpeg;base64,';
+const maximumServiceImageSize = 600 * 1024;
+
+function serviceFormFields(input: FormData) {
+  const title = text(input.get('title'));
+  const displayOrder = number(input.get('display_order'), -1);
+  const activeValue = text(input.get('is_active'), '1');
   if (!title) throw new ApiError('Service title is required.', 400);
-  const slug = await uniqueSlug('services', slugify(text(input.slug) || title));
+  if (!Number.isInteger(displayOrder) || displayOrder < 0) {
+    throw new ApiError('Display order must be a non-negative whole number.', 400);
+  }
+  if (!['0', '1'].includes(activeValue)) throw new ApiError('Service status is invalid.', 400);
+  return {
+    title,
+    slug: '',
+    shortDescription: text(input.get('short_description')),
+    fullDescription: text(input.get('full_description')),
+    displayOrder,
+    isActive: Number(activeValue),
+  };
+}
+
+function serviceImageData(input: FormData, required: boolean) {
+  const value = input.get('image_data');
+  if (value === null) {
+    if (required) throw new ApiError('Choose an image file.', 400);
+    return null;
+  }
+  if (typeof value !== 'string' || !value.startsWith(serviceImageDataPrefix)) {
+    throw new ApiError('Service images must be compressed as JPEG.', 400);
+  }
+  const encoded = value.slice(serviceImageDataPrefix.length);
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    throw new ApiError('The service image data is invalid.', 400);
+  }
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.length === 0 || bytes.length > maximumServiceImageSize || bytes.toString('base64') !== encoded) {
+    throw new ApiError('Choose an image compressed to 600 KB or less.', 400);
+  }
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    throw new ApiError('The uploaded image is not a valid JPEG.', 400);
+  }
+  return value;
+}
+
+export async function createService(input: FormData) {
+  const fields = serviceFormFields(input);
+  const title = fields.title;
+  if (!title) throw new ApiError('Service title is required.', 400);
+  const slug = await uniqueSlug('services', slugify(title));
+  const imageData = serviceImageData(input, true);
   const [id] = await allocateIds('services', 1);
   await getFirebaseFirestore().collection('services').doc(String(id)).set({
-    _id: id, id, title, slug, short_description: text(input.short_description),
-    full_description: text(input.full_description), icon: text(input.icon, 'bi-gem'),
-    image_url: text(input.image_url), display_order: number(input.display_order),
-    is_active: flag(input.is_active ?? 1),
+    _id: id, id, title, slug, short_description: fields.shortDescription,
+    full_description: fields.fullDescription,
+    image_url: imageData, display_order: fields.displayOrder,
+    is_active: fields.isActive,
   });
   return { success: true, service_id: id };
 }
 
-export async function updateService(id: number, input: JsonRecord) {
+export async function updateService(id: number, input: FormData) {
   const ref = getFirebaseFirestore().collection('services').doc(String(id));
-  if (!(await ref.get()).exists) throw new ApiError('Service not found.', 404);
-  const slug = slugify(text(input.slug) || text(input.title));
+  const snapshot = await ref.get();
+  if (!snapshot.exists) throw new ApiError('Service not found.', 404);
+  const fields = serviceFormFields(input);
+  const slug = await uniqueSlug('services', slugify(fields.title), id);
   if ((await rows('services')).some((item) => item.slug === slug && number(item.id) !== id)) {
     throw new ApiError('A service with this slug already exists.', 409);
   }
-  await ref.update({
-    title: text(input.title), slug, short_description: text(input.short_description),
-    full_description: text(input.full_description), icon: text(input.icon),
-    image_url: text(input.image_url), display_order: number(input.display_order),
-    is_active: flag(input.is_active),
-  });
+  const imageData = serviceImageData(input, false);
+  const update: JsonRecord = {
+    title: fields.title,
+    slug,
+    short_description: fields.shortDescription,
+    full_description: fields.fullDescription,
+    display_order: fields.displayOrder,
+    is_active: fields.isActive,
+  };
+  if (imageData) update.image_url = imageData;
+  await ref.update(update);
   return { success: true };
 }
 

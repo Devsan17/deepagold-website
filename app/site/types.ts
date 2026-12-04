@@ -2,8 +2,6 @@ export interface Product {
   id: number;
   name: string;
   slug: string;
-  sku: string;
-  purity: string;
   metal_type: string;
   weight_grams: number;
   image_url: string;

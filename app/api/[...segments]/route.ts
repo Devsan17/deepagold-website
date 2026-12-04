@@ -172,9 +172,9 @@ async function handle(request: NextRequest, segments: string[]) {
       if (path.length === 1 && method === 'GET') {
         return json(await listAdminProducts(query.get('q') ?? '', query.get('category') ?? 'all'));
       }
-      if (path.length === 1 && method === 'POST') return json(await createProduct(await bodyOf(request)));
+      if (path.length === 1 && method === 'POST') return json(await createProduct(await formDataOf(request)));
       if (path.length === 2 && method === 'GET') return json(await getAdminProduct(parseId(path[1])));
-      if (path.length === 2 && method === 'PATCH') return json(await updateProduct(parseId(path[1]), await bodyOf(request)));
+      if (path.length === 2 && method === 'PATCH') return json(await updateProduct(parseId(path[1]), await formDataOf(request)));
       if (path.length === 3 && path[2] === 'flags' && method === 'PATCH') {
         return json(await updateProductFlags(parseId(path[1]), await bodyOf(request)));
       }
@@ -182,14 +182,14 @@ async function handle(request: NextRequest, segments: string[]) {
     }
     if (resource === 'categories') {
       if (path.length === 1 && method === 'GET') return json(await listAdminCategories());
-      if (path.length === 1 && method === 'POST') return json(await createCategory(await bodyOf(request)));
-      if (path.length === 2 && method === 'PATCH') return json(await updateCategory(parseId(path[1]), await bodyOf(request)));
+      if (path.length === 1 && method === 'POST') return json(await createCategory(await formDataOf(request)));
+      if (path.length === 2 && method === 'PATCH') return json(await updateCategory(parseId(path[1]), await formDataOf(request)));
       if (path.length === 2 && method === 'DELETE') return json(await deleteCategory(parseId(path[1])));
     }
     if (resource === 'services') {
       if (path.length === 1 && method === 'GET') return json(await listAdminServices());
-      if (path.length === 1 && method === 'POST') return json(await createService(await bodyOf(request)));
-      if (path.length === 2 && method === 'PATCH') return json(await updateService(parseId(path[1]), await bodyOf(request)));
+      if (path.length === 1 && method === 'POST') return json(await createService(await formDataOf(request)));
+      if (path.length === 2 && method === 'PATCH') return json(await updateService(parseId(path[1]), await formDataOf(request)));
       if (path.length === 2 && method === 'DELETE') return json(await deleteService(parseId(path[1])));
     }
     if (resource === 'banners') {

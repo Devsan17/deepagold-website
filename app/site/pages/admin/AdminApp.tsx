@@ -74,11 +74,11 @@ function AdminShell({
           <NavLink to="/admin/services">Services</NavLink>
           <NavLink to="/admin/banners">Banners</NavLink>
           <NavLink to="/admin/rates">Bullion rates</NavLink>
-          <NavLink to="/admin/inquiries">Inquiries</NavLink>
+          <NavLink to="/admin/inquiries">Enquiries</NavLink>
           <NavLink to="/admin/settings">Store settings</NavLink>
         </nav>
         <div className="admin-user">
-          <span>{admin.name}</span>
+          <span>Deepa Gold</span>
           <small>{admin.role}</small>
           <button onClick={onLogout}>Sign out</button>
           <Link to="/">View website ↗</Link>

@@ -12,7 +12,7 @@ const titles: Record<Section, string> = {
   services: 'Store services',
   banners: 'Homepage banners',
   rates: 'Daily bullion rates',
-  inquiries: 'Customer inquiries',
+  inquiries: 'Customer enquiries',
   settings: 'Store settings',
 };
 export default function AdminManagementPage({ section }: { section: string }) {
@@ -71,6 +71,8 @@ function ProductsManager() {
   const [form, setForm] = useState<Row | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [primaryImage, setPrimaryImage] = useState<File | null>(null);
+  const [primaryImageKey, setPrimaryImageKey] = useState(0);
 
   async function load() {
     try {
@@ -89,13 +91,15 @@ function ProductsManager() {
 
   function startCreate() {
     setForm({
-      name: '', sku: '', category_id: categories[0]?.id ?? '',
-      subcategory: '', description: '', purity: '22K (91.6% Hallmark Gold)',
-      metal_type: 'Gold', weight_grams: 0, stone_details: '',
-      making_charges_percent: 12, flat_making_charge: 0, fixed_price: 0,
+      name: '', category_id: categories[0]?.id ?? '',
+      description: '', purity: '22K (91.6% Hallmark Gold)',
+      metal_type: 'Gold', weight_grams: 0,
+      making_charges_percent: 12,
       is_fixed_price: 0, image_url: '', gallery_urls: '', is_featured: 0,
       is_new: 1, is_available: 1,
     });
+    setPrimaryImage(null);
+    setPrimaryImageKey((key) => key + 1);
   }
   async function edit(id: number) {
     try {
@@ -104,6 +108,8 @@ function ProductsManager() {
         ...result.product,
         gallery_urls: result.product.images?.slice(1).map((image) => image.image_url).filter(Boolean).join('\n') ?? '',
       });
+      setPrimaryImage(null);
+      setPrimaryImageKey((key) => key + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not open product.');
     }
@@ -111,12 +117,14 @@ function ProductsManager() {
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!form) return;
-    const body = {
-      ...form,
-      category_id: Number(form.category_id),
-      gallery_urls: String(form.gallery_urls ?? '').split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
-    };
+    const body = new FormData();
+    Object.entries(form).forEach(([key, value]) => {
+      if (key !== 'gallery_urls' && value !== undefined && value !== null) body.set(key, String(value));
+    });
+    body.set('category_id', String(Number(form.category_id)));
+    body.set('gallery_urls', String(form.gallery_urls ?? ''));
     try {
+      if (primaryImage) body.set('image_data', await compressBannerImage(primaryImage));
       if (form.id) await apiRequest(`/api/admin/products/${form.id}`, 'PATCH', body);
       else await apiRequest('/api/admin/products', 'POST', body);
       setForm(null);
@@ -148,7 +156,7 @@ function ProductsManager() {
   return (
     <PageFrame section="products">
       <div className="admin-toolbar">
-        <input placeholder="Search name or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder="Search product name" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="all">All categories</option>
           {categories.map((item) => <option key={item.id} value={item.id}>{String(item.name)}</option>)}
@@ -156,13 +164,13 @@ function ProductsManager() {
         <button className="button primary" onClick={startCreate}>＋ Add product</button>
       </div>
       <Feedback error={error} message={message} />
-      {form && <ProductForm form={form} categories={categories} onChange={setForm} onSave={save} onCancel={() => setForm(null)} />}
+      {form && <ProductForm form={form} categories={categories} onChange={setForm} onSave={save} onCancel={() => setForm(null)} primaryImage={primaryImage} primaryImageKey={primaryImageKey} onPrimaryImageChange={setPrimaryImage} />}
       <div className="admin-table-wrap">
         {items.map((item) => (
           <div className="admin-product-row" key={item.id}>
             <img src={jewelImage(Number(item.id ?? 0))} alt="" />
-            <div className="grow"><strong>{String(item.name)}</strong><small>{String(item.sku)} · {String(item.category_name)}</small></div>
-            <span>{String(item.purity)}</span><strong>{String(item.price_formatted)}</strong>
+            <div className="grow"><strong>{String(item.name)}</strong><small>{String(item.category_name)}</small></div>
+            <strong>{String(item.price_formatted)}</strong>
             <button onClick={() => void toggle(Number(item.id), 'is_featured', item.is_featured)}>{item.is_featured ? '★ Featured' : '☆ Feature'}</button>
             <button onClick={() => void toggle(Number(item.id), 'is_available', item.is_available)}>{item.is_available ? 'Available' : 'Hidden'}</button>
             <button onClick={() => void edit(Number(item.id))}>Edit</button>
@@ -176,13 +184,16 @@ function ProductsManager() {
 }
 
 function ProductForm({
-  form, categories, onChange, onSave, onCancel,
+  form, categories, onChange, onSave, onCancel, primaryImageKey, onPrimaryImageChange,
 }: {
   form: Row;
   categories: Row[];
   onChange: (value: Row) => void;
   onSave: (event: FormEvent) => void;
   onCancel: () => void;
+  primaryImage: File | null;
+  primaryImageKey: number;
+  onPrimaryImageChange: (file: File | null) => void;
 }) {
   const update = (key: string, value: unknown) => onChange({ ...form, [key]: value });
   const input = (key: string, label: string, type = 'text') => (
@@ -191,32 +202,22 @@ function ProductForm({
   const check = (key: string, label: string) => (
     <label className="check-label"><input type="checkbox" checked={Boolean(Number(form[key]))} onChange={(e) => update(key, Number(e.target.checked))} /> {label}</label>
   );
-  const standardPurities = ['22K (91.6% Hallmark Gold)', '24K (99.9% Pure Gold)', '18K (75.0% Fine Gold)', '925 Sterling Silver (1g)', '999 Fine Silver (1g)'];
-  const purity = String(form.purity ?? '');
-  const purityOptions = standardPurities.includes(purity) ? standardPurities : [...standardPurities, purity].filter(Boolean);
   return (
     <form className="admin-card admin-form product-editor" onSubmit={onSave}>
       <h2>{form.id ? 'Edit product' : 'Add product'}</h2>
       <div className="form-grid">
         {input('name', 'Product name')}
-        {input('sku', 'SKU')}
         <label>Category<select value={String(form.category_id ?? '')} onChange={(e) => update('category_id', e.target.value)}>
           {categories.map((item) => <option key={item.id} value={item.id}>{String(item.name)}</option>)}
         </select></label>
         <label>Metal<select value={String(form.metal_type)} onChange={(e) => update('metal_type', e.target.value)}><option>Gold</option><option>Silver</option><option>Platinum</option></select></label>
-        <label>Purity<select value={String(form.purity)} onChange={(e) => update('purity', e.target.value)}>
-          {purityOptions.map((value) => <option key={value}>{value}</option>)}
-        </select></label>
         {input('weight_grams', 'Weight in grams', 'number')}
         {input('making_charges_percent', 'Making charges %', 'number')}
-        {input('flat_making_charge', 'Flat making charge', 'number')}
-        {input('subcategory', 'Subcategory / style')}
-        {input('fixed_price', 'Fixed price', 'number')}
-        {input('image_url', 'Primary image URL', 'url')}
-        <label className="full-width">Gallery image URLs (one per line)<textarea rows={3} value={String(form.gallery_urls ?? '')} onChange={(e) => update('gallery_urls', e.target.value)} /></label>
-        {input('stone_details', 'Stone details')}
+        <label className="full-width">Primary image {form.id && form.image_url ? '(optional; choose a new file to replace it)' : ''}
+          <input key={primaryImageKey} required={!form.id} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => onPrimaryImageChange(event.target.files?.[0] ?? null)} />
+        </label>
         <label className="full-width">Description<textarea rows={4} value={String(form.description ?? '')} onChange={(e) => update('description', e.target.value)} /></label>
-        <div className="check-row">{check('is_fixed_price', 'Fixed price')}{check('is_featured', 'Featured')}{check('is_new', 'New')}{check('is_available', 'Available')}</div>
+        <div className="check-row">{check('is_featured', 'Featured')}{check('is_new', 'New')}{check('is_available', 'Available')}</div>
       </div>
       <div className="admin-form-actions"><button className="button primary">Save product</button><button type="button" onClick={onCancel}>Cancel</button></div>
     </form>
@@ -226,14 +227,44 @@ function ProductForm({
 function CategoriesManager() {
   const state = useAdminList<Row>('/api/admin/categories', 'categories');
   const [form, setForm] = useState<Row | null>(null);
+  const [categoryImage, setCategoryImage] = useState<File | null>(null);
+  const [categoryImageKey, setCategoryImageKey] = useState(0);
+  const [hasCategoryImage, setHasCategoryImage] = useState(false);
+
+  function startCategoryCreate() {
+    setForm({ name: '', slug: '', description: '', display_order: 0, is_active: 1 });
+    setCategoryImage(null);
+    setHasCategoryImage(false);
+    setCategoryImageKey((key) => key + 1);
+  }
+
+  function startCategoryEdit(category: Row) {
+    setForm(category);
+    setCategoryImage(null);
+    setHasCategoryImage(String(category.image_url ?? '').length > 0);
+    setCategoryImageKey((key) => key + 1);
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!form) return;
+    if (!form.id && !categoryImage) {
+      state.setError('Choose an image file for the category.');
+      return;
+    }
+    const body = new FormData();
+    body.set('name', String(form.name ?? ''));
+    body.set('slug', String(form.slug ?? ''));
+    body.set('description', String(form.description ?? ''));
+    body.set('display_order', String(form.display_order ?? 0));
+    body.set('is_active', String(Number(form.is_active ?? 1)));
     try {
-      if (form.id) await apiRequest(`/api/admin/categories/${form.id}`, 'PATCH', form);
-      else await apiRequest('/api/admin/categories', 'POST', form);
+      if (categoryImage) body.set('image_data', await compressBannerImage(categoryImage));
+      if (form.id) await apiRequest(`/api/admin/categories/${form.id}`, 'PATCH', body);
+      else await apiRequest('/api/admin/categories', 'POST', body);
       state.setMessage('Category saved.');
       setForm(null);
+      setCategoryImage(null);
       await state.reload();
     } catch (reason) {
       state.setError(reason instanceof Error ? reason.message : 'Could not save category.');
@@ -249,13 +280,30 @@ function CategoriesManager() {
   return (
     <PageFrame section="categories">
       <Feedback error={state.error} message={state.message} />
-      <button className="button primary" onClick={() => setForm({ name: '', slug: '', image_url: '', description: '', display_order: 0, is_active: 1 })}>＋ Add category</button>
-      {form && <SimpleEditor title={form.id ? 'Edit category' : 'Add category'} fields={['name', 'slug', 'image_url', 'description', 'display_order', 'is_active']} form={form} onChange={setForm} onSave={save} onCancel={() => setForm(null)} />}
+      <button className="button primary" onClick={startCategoryCreate}>＋ Add category</button>
+      {form && (
+        <form className="admin-card admin-form" onSubmit={save}>
+          <h2>{form.id ? 'Edit category' : 'Add category'}</h2>
+          <div className="form-grid">
+            <label>Name<input required value={String(form.name ?? '')} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+            <label className="full-width">Description<textarea rows={3} value={String(form.description ?? '')} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
+            <label>Display order<input required type="number" min="0" step="1" value={String(form.display_order ?? 0)} onChange={(event) => setForm({ ...form, display_order: Number(event.target.value) })} /></label>
+            <label className="full-width">Image {form.id && hasCategoryImage ? '(optional; choose a new file to replace it)' : ''}
+              <input key={categoryImageKey} required={!form.id} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setCategoryImage(event.target.files?.[0] ?? null)} />
+            </label>
+            <label className="check-label"><input type="checkbox" checked={Boolean(Number(form.is_active))} onChange={(event) => setForm({ ...form, is_active: Number(event.target.checked) })} /> Active</label>
+          </div>
+          <div className="admin-form-actions">
+            <button className="button primary">{form.id ? 'Save category' : 'Upload category'}</button>
+            <button type="button" onClick={() => setForm(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
       <div className="admin-table-wrap">{state.rows.map((item) => <div className="admin-product-row" key={item.id}>
-        <img src={jewelImage(Number(item.id ?? 0))} alt="" />
+        <img src={String(item.image_url || jewelImage(Number(item.id ?? 0)))} alt="" />
         <div className="grow"><strong>{String(item.name)}</strong><small>{String(item.slug)} · {String(item.product_count)} products</small></div>
         <span>Order {String(item.display_order)}</span><span>{Number(item.is_active) ? 'Active' : 'Hidden'}</span>
-        <button onClick={() => setForm(item)}>Edit</button><button className="danger-link" onClick={() => void remove(Number(item.id))}>Delete</button>
+        <button onClick={() => startCategoryEdit(item)}>Edit</button><button className="danger-link" onClick={() => void remove(Number(item.id))}>Delete</button>
       </div>)}</div>
     </PageFrame>
   );
@@ -264,14 +312,44 @@ function CategoriesManager() {
 function ServicesManager() {
   const state = useAdminList<Row>('/api/admin/services', 'services');
   const [form, setForm] = useState<Row | null>(null);
+  const [image, setImage] = useState<File | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const [hasImageData, setHasImageData] = useState(false);
+
+  function startCreate() {
+    setForm({ title: '', short_description: '', full_description: '', display_order: 0, is_active: 1 });
+    setImage(null);
+    setHasImageData(false);
+    setFileInputKey((key) => key + 1);
+  }
+
+  function startEdit(service: Row) {
+    setForm(service);
+    setImage(null);
+    setHasImageData(String(service.image_url ?? '').length > 0);
+    setFileInputKey((key) => key + 1);
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!form) return;
+    if (!form.id && !image) {
+      state.setError('Choose an image file for the service.');
+      return;
+    }
+    const formData = new FormData();
+    formData.set('title', String(form.title ?? ''));
+    formData.set('short_description', String(form.short_description ?? ''));
+    formData.set('full_description', String(form.full_description ?? ''));
+    formData.set('display_order', String(form.display_order ?? 0));
+    formData.set('is_active', String(Number(form.is_active ?? 1)));
     try {
-      if (form.id) await apiRequest(`/api/admin/services/${form.id}`, 'PATCH', form);
-      else await apiRequest('/api/admin/services', 'POST', form);
+      if (image) formData.set('image_data', await compressBannerImage(image));
+      if (form.id) await apiRequest(`/api/admin/services/${form.id}`, 'PATCH', formData);
+      else await apiRequest('/api/admin/services', 'POST', formData);
       state.setMessage('Service saved.');
       setForm(null);
+      setImage(null);
       await state.reload();
     } catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not save service.'); }
   }
@@ -283,12 +361,30 @@ function ServicesManager() {
   return (
     <PageFrame section="services">
       <Feedback error={state.error} message={state.message} />
-      <button className="button primary" onClick={() => setForm({ title: '', slug: '', icon: 'bi-gem', image_url: '', short_description: '', full_description: '', display_order: 0, is_active: 1 })}>＋ Add service</button>
-      {form && <SimpleEditor title={form.id ? 'Edit service' : 'Add service'} fields={['title', 'slug', 'icon', 'image_url', 'short_description', 'full_description', 'display_order', 'is_active']} form={form} onChange={setForm} onSave={save} onCancel={() => setForm(null)} />}
+      <button className="button primary" onClick={startCreate}>＋ Add service</button>
+      {form && (
+        <form className="admin-card admin-form" onSubmit={save}>
+          <h2>{form.id ? 'Edit service' : 'Add service'}</h2>
+          <div className="form-grid">
+            <label>Title<input required value={String(form.title ?? '')} onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
+            <label>Short description<input value={String(form.short_description ?? '')} onChange={(event) => setForm({ ...form, short_description: event.target.value })} /></label>
+            <label className="full-width">Full description<textarea rows={3} value={String(form.full_description ?? '')} onChange={(event) => setForm({ ...form, full_description: event.target.value })} /></label>
+            <label>Display order<input required type="number" min="0" step="1" value={String(form.display_order ?? 0)} onChange={(event) => setForm({ ...form, display_order: Number(event.target.value) })} /></label>
+            <label className="full-width">Image {form.id && hasImageData ? '(optional; choose a new file to replace it)' : ''}
+              <input key={fileInputKey} required={!form.id || !hasImageData} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} />
+            </label>
+            <label className="check-label"><input type="checkbox" checked={Boolean(Number(form.is_active))} onChange={(event) => setForm({ ...form, is_active: Number(event.target.checked) })} /> Active</label>
+          </div>
+          <div className="admin-form-actions">
+            <button className="button primary">{form.id ? 'Save service' : 'Upload service'}</button>
+            <button type="button" onClick={() => setForm(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
       <div className="admin-table-wrap">{state.rows.map((item) => <div className="admin-product-row" key={item.id}>
-        <img src={shopImage(Number(item.id ?? 0))} alt="" />
+        <img src={String(item.image_url || shopImage(Number(item.id ?? 0)))} alt="" />
         <div className="grow"><strong>{String(item.title)}</strong><small>{String(item.short_description)}</small></div>
-        <span>{Number(item.is_active) ? 'Active' : 'Hidden'}</span><button onClick={() => setForm(item)}>Edit</button><button className="danger-link" onClick={() => void remove(Number(item.id))}>Delete</button>
+        <span>{Number(item.is_active) ? 'Active' : 'Hidden'}</span><button onClick={() => startEdit(item)}>Edit</button><button className="danger-link" onClick={() => void remove(Number(item.id))}>Delete</button>
       </div>)}</div>
     </PageFrame>
   );
@@ -319,7 +415,7 @@ function RatesManager() {
   const [editingRateIds, setEditingRateIds] = useState<number[]>([]);
   const [newRate, setNewRate] = useState({
     metal: 'Gold',
-    purity: '',
+    purity: '22K',
     rate_per_gram: '',
   });
   useEffect(() => setRates(state.rows), [state.rows]);
@@ -334,20 +430,20 @@ function RatesManager() {
         ...newRate,
         rate_per_gram: Number(newRate.rate_per_gram),
       });
-      setNewRate({ metal: 'Gold', purity: '', rate_per_gram: '' });
-      state.setMessage('Purity rate added.');
+      setNewRate({ metal: 'Gold', purity: '22K', rate_per_gram: '' });
+      state.setMessage('Bullion rate added.');
       await state.reload();
-    } catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not add purity rate.'); }
+    } catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not add bullion rate.'); }
   }
   async function removeRate(rate: Row) {
-    if (!window.confirm(`Delete the ${String(rate.metal)} · ${String(rate.purity)} rate?`)) return;
+    if (!window.confirm(`Delete the ${String(rate.metal)} bullion rate?`)) return;
     try {
       await apiRequest(`/api/admin/rates/${rate.id}`, 'DELETE');
       setRates((current) => current.filter((item) => Number(item.id) !== Number(rate.id)));
       setEditingRateIds((current) => current.filter((id) => id !== Number(rate.id)));
       state.setError('');
-      state.setMessage('Purity rate deleted.');
-    } catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not delete purity rate.'); }
+      state.setMessage('Bullion rate deleted.');
+    } catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not delete bullion rate.'); }
   }
   async function saveRate(rate: Row) {
     try {
@@ -361,25 +457,29 @@ function RatesManager() {
       });
       setEditingRateIds((current) => current.filter((id) => id !== Number(rate.id)));
       state.setError('');
-      state.setMessage(`${String(rate.metal)} · ${String(rate.purity)} rate saved.`);
+      state.setMessage(`${String(rate.metal)} bullion rate saved.`);
     } catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not save this rate.'); }
   }
   return <PageFrame section="rates"><Feedback error={state.error} message={state.message} />
     <form className="admin-card admin-form" onSubmit={createRate}>
-      <h2>Add a bullion purity</h2>
+      <h2>Add a bullion rate</h2>
       <div className="form-grid">
-        <label>Metal<select value={newRate.metal} onChange={(e) => setNewRate({ ...newRate, metal: e.target.value })}><option>Gold</option><option>Silver</option></select></label>
-        <label>Purity label<input required maxLength={60} value={newRate.purity} placeholder="e.g. 20K (83.3% Gold)" onChange={(e) => setNewRate({ ...newRate, purity: e.target.value })} /></label>
+        <label>Metal<select value={newRate.metal} onChange={(e) => setNewRate({
+          ...newRate,
+          metal: e.target.value,
+          purity: e.target.value === 'Gold' ? '22K' : '925',
+        })}><option>Gold</option><option>Silver</option></select></label>
+        <label>Purity name<input required maxLength={60} value={newRate.purity} placeholder="e.g. 22K" onChange={(e) => setNewRate({ ...newRate, purity: e.target.value })} /></label>
         <label>Rate / gram<input required type="number" min="0.01" step="0.01" value={newRate.rate_per_gram} onChange={(e) => setNewRate({ ...newRate, rate_per_gram: e.target.value })} /></label>
       </div>
-      <button className="button primary" disabled={editingRateIds.length > 0}>＋ Add purity rate</button>
+      <button className="button primary" disabled={editingRateIds.length > 0}>＋ Add bullion rate</button>
     </form>
     <div className="admin-card admin-form">
       {rates.map((rate, index) => {
         const isEditing = editingRateIds.includes(Number(rate.id));
         return <div className="rate-edit-row" key={rate.id}>
           <label>Metal<select disabled={!isEditing} value={String(rate.metal)} onChange={(e) => setRates(rates.map((item, i) => i === index ? { ...item, metal: e.target.value } : item))}><option>Gold</option><option>Silver</option></select></label>
-          <label>Purity<input disabled={!isEditing} required maxLength={60} value={String(rate.purity)} onChange={(e) => setRates(rates.map((item, i) => i === index ? { ...item, purity: e.target.value } : item))} /></label>
+          <label>Purity name<input disabled={!isEditing} required maxLength={60} value={String(rate.purity)} onChange={(e) => setRates(rates.map((item, i) => i === index ? { ...item, purity: e.target.value } : item))} /></label>
           <label>Rate / gram<input disabled={!isEditing} required type="number" min="0.01" step="0.1" value={String(rate.rate_per_gram)} onChange={(e) => setRates(rates.map((item, i) => i === index ? { ...item, rate_per_gram: Number(e.target.value) } : item))} /></label>
           <div className="rate-edit-actions">
             <button type="button" disabled={isEditing} onClick={() => setEditingRateIds((current) => [...current, Number(rate.id)])}>Edit</button>
@@ -555,12 +655,12 @@ function InquiriesManager() {
   const state = useAdminList<Row>(`/api/admin/inquiries?status=${status}`, 'inquiries');
   async function update(id: number, value: string) {
     try { await apiRequest(`/api/admin/inquiries/${id}`, 'PATCH', { status: value }); await state.reload(); }
-    catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not update inquiry.'); }
+    catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not update enquiry.'); }
   }
   async function remove(id: number) {
-    if (!window.confirm('Permanently delete this inquiry?')) return;
+    if (!window.confirm('Permanently delete this enquiry?')) return;
     try { await apiRequest(`/api/admin/inquiries/${id}`, 'DELETE'); await state.reload(); }
-    catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not delete inquiry.'); }
+    catch (reason) { state.setError(reason instanceof Error ? reason.message : 'Could not delete enquiry.'); }
   }
   return <PageFrame section="inquiries"><Feedback error={state.error} message={state.message} />
     <div className="admin-toolbar"><label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="all">All</option><option value="new">New</option><option value="contacted">Contacted</option><option value="completed">Completed</option></select></label></div>

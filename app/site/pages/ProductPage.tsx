@@ -62,7 +62,7 @@ export default function ProductPage() {
   const whatsappMessage = encodeURIComponent(
     product.details_pending_confirmation
       ? `Hello Deepa Gold, I would like to enquire about ${product.name}. Please share its current price and specifications.`
-      : `Hello Deepa Gold, I would like to inquire about ${product.name} (${product.sku}) - ${product.price_formatted}.`,
+      : `Hello Deepa Gold, I would like to enquire about ${product.name} - ${product.price_formatted}.`,
   );
   return (
     <>
@@ -72,34 +72,30 @@ export default function ProductPage() {
         </div>
         <div className="product-detail">
           <span className="category">{product.category_name || 'Jewellery'}</span>
-          {!product.details_pending_confirmation && <span className="product-sku">SKU: {product.sku}</span>}
           <h1>{product.name}</h1>
-          {!product.details_pending_confirmation && <p className="product-meta">{product.purity} · {Number(product.weight_grams).toFixed(2)}g</p>}
-          <div className="detail-price-card">
-            <span>{product.details_pending_confirmation ? 'Current price' : 'Price estimate'}</span>
+          {!product.details_pending_confirmation && <p className="product-meta">{Number(product.weight_grams).toFixed(2)}g</p>}
+          {!product.details_pending_confirmation && <div className="detail-price-card">
+            <span>Price estimate</span>
             <strong className="product-price">{product.price_formatted}</strong>
-            {!product.details_pending_confirmation && product.price_data?.is_estimated && (
+            {product.price_data?.is_estimated && (
               <p>
                 Metal: {Number(product.weight_grams).toFixed(3)}g @ ₹{Number(priceDetail('metal_rate')).toLocaleString('en-IN')}/g
                 {' · '}Making: {Number(priceDetail('making_percent')).toFixed(1)}%
                 {' · '}GST: {Number(priceDetail('gst_percent')).toFixed(1)}%
               </p>
             )}
-          </div>
+          </div>}
           <p>{product.details_pending_confirmation
             ? 'Please contact Deepa Gold to confirm the current price and product specifications.'
             : 'Contact Deepa Gold for product details and current availability.'}</p>
           <div className="product-actions">
-            <a className="button primary" href={`https://wa.me/${whatsapp}?text=${whatsappMessage}`} target="_blank" rel="noreferrer">Inquire via WhatsApp</a>
+            <a className="button primary" href={`https://wa.me/${whatsapp}?text=${whatsappMessage}`} target="_blank" rel="noreferrer">Enquire via WhatsApp</a>
             <Link className="button secondary" to="/contact">Contact the Showroom</Link>
           </div>
           <div className="specifications">
             <h2>Product Details</h2>
-            {product.details_pending_confirmation ? (
-              <p>Product specifications are available on enquiry.</p>
-            ) : <dl>
+            {!product.details_pending_confirmation && <dl>
               <dt>Metal type</dt><dd>{product.metal_type}</dd>
-              <dt>Purity standard</dt><dd>{product.purity}</dd>
               <dt>Gross weight</dt><dd>{Number(product.weight_grams).toFixed(3)} grams</dd>
             </dl>}
           </div>
@@ -109,7 +105,7 @@ export default function ProductPage() {
             <input required type="tel" placeholder="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             <input type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             <textarea placeholder="Message" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
-            <button className="button primary" type="submit">Send Inquiry</button>
+            <button className="button primary" type="submit">Send Enquiry</button>
             {status && <p role="status">{status}</p>}
           </form>
         </div>

@@ -56,7 +56,7 @@ export default function AdminDashboard() {
       {data && <>
         <div className="metric-grid">
           <Metric title="Live inventory" value={data.metrics.total_products} note={`${data.metrics.featured_products} featured`} />
-          <Metric title="New inquiries" value={data.metrics.pending_inquiries} note="Awaiting response" />
+          <Metric title="New enquiries" value={data.metrics.pending_inquiries} note="Awaiting response" />
           <Metric title="Active collections" value={data.metrics.active_categories} note="Categories" />
           <Metric title="22K gold rate" value={`₹${data.metrics.rate_22k.toLocaleString('en-IN')}`} note="Per gram" />
         </div>
@@ -66,13 +66,12 @@ export default function AdminDashboard() {
             <form className="admin-form" onSubmit={updateQuickRates}>
               <label>24K per gram<input type="number" step="0.1" name="rate_24k" defaultValue={data.rates.find((item) => item.purity.includes('24K'))?.rate_per_gram ?? ''} required /></label>
               <label>22K per gram<input type="number" step="0.1" name="rate_22k" defaultValue={data.rates.find((item) => item.purity.includes('22K'))?.rate_per_gram ?? ''} required /></label>
-              <label>925 silver per gram<input type="number" step="0.1" name="rate_silver925" defaultValue={data.rates.find((item) => item.purity.includes('925'))?.rate_per_gram ?? ''} required /></label>
               <button className="button primary">Save rates</button>
             </form>
           </section>
-          <section className="admin-card"><h2>Recent inquiries</h2>
+          <section className="admin-card"><h2>Recent enquiries</h2>
             {data.recent_inquiries.map((item) => <p className="admin-list-row" key={item.id}><strong>{item.customer_name}</strong><span>{item.type} · {item.status}</span></p>)}
-            <Link to="/admin/inquiries">View all inquiries →</Link>
+            <Link to="/admin/inquiries">View all enquiries →</Link>
           </section>
         </div>
         <section className="admin-card"><h2>Recently added products</h2>

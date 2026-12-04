@@ -209,7 +209,7 @@ export default function SiteLayout() {
                   <span className="rates-marquee-kicker"><i aria-hidden="true" />Live rates</span>
                   {tickerRates.map((rate) => (
                     <span className="rates-marquee-item" key={rate.id}>
-                      <strong>{rate.metal} {rate.purity.replace(/\s*\([^)]*\)/g, '')}</strong>
+                      <strong>{rate.metal}</strong>
                       <span className="rates-marquee-price">
                         {rate.rate_per_gram_formatted}
                         <small>/ {rate.purity.toLowerCase().includes('1 kg') ? 'kg' : 'gram'}</small>
@@ -232,16 +232,16 @@ export default function SiteLayout() {
               {ratesChartOpen ? 'Hide rates' : 'View rates'}
             </button>
             {ratesChartOpen && (
-              <div className="rates-chart-panel" id="rates-chart-panel" role="region" aria-label="Purity rates chart">
+              <div className="rates-chart-panel" id="rates-chart-panel" role="region" aria-label="Bullion rates chart">
                 <div className="rates-chart-heading">
                   <div>
                     <span>Live comparison</span>
-                    <h2>Purity rates</h2>
+                    <h2>Bullion rates</h2>
                   </div>
                   <button
                     className="rates-chart-close"
                     type="button"
-                    aria-label="Close purity rates chart"
+                    aria-label="Close bullion rates chart"
                     onClick={() => {
                       setRatesChartOpen(false);
                       ratesChartButtonRef.current?.focus();
@@ -259,7 +259,6 @@ export default function SiteLayout() {
                         {groupRates.map((rate) => (
                           <li key={rate.id}>
                             <div className="rates-chart-row">
-                              <span>{rate.purity}</span>
                               <strong>{rate.rate_per_gram_formatted}</strong>
                             </div>
                           </li>

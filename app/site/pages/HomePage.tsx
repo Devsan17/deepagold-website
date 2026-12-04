@@ -153,7 +153,7 @@ export default function HomePage() {
       <section className={`hero hero--home${activeHeroSlide ? '' : ' hero--home-no-banners'}`}>
         <div className="hero-copy">
           <span className="eyebrow">{settings.brand_tagline || 'Gold Jewellery for Every Occasion'}</span>
-          <h1>{settings.hero_headline || <>Jewellery for Life’s <em>Special Moments</em></>}</h1>
+          <h1>{settings.hero_headline || <>Your one stop destination <em>for crafted perfection</em></>}</h1>
           <p>{settings.hero_subheadline || 'Explore gold jewellery for weddings, festivals, and everyday wear at Deepa Gold in Belthangady.'}</p>
           <div className="hero-actions">
             <Link className="button primary" to="/catalog">Explore Collections</Link>
@@ -182,7 +182,7 @@ export default function HomePage() {
       <section className="showpiece-section" aria-labelledby="showpiece-title">
         <div className="section-heading">
           <span>Deepa Gold Showpieces</span>
-          <h2 id="showpiece-title">A Closer Look at Our Craft</h2>
+          <h2 id="showpiece-title">Explore Our Artisanal Craft</h2>
           <p>Explore handcrafted jewellery details from the Deepa Gold collection.</p>
         </div>
         <div className="showpiece-marquee">
@@ -191,7 +191,6 @@ export default function HomePage() {
               {jewelImages.map((image, index) => (
                 <Link className="showpiece-card" to="/catalog" key={image}>
                   <img src={image} alt={`Deepa Gold jewellery showpiece ${index + 1}`} loading="lazy" />
-                  <span>Showpiece · {String(index + 1).padStart(2, '0')}</span>
                 </Link>
               ))}
             </div>
@@ -199,7 +198,6 @@ export default function HomePage() {
               {jewelImages.map((image, index) => (
                 <div className="showpiece-card" key={image}>
                   <img src={image} alt="" loading="lazy" />
-                  <span>Showpiece · {String(index + 1).padStart(2, '0')}</span>
                 </div>
               ))}
             </div>
@@ -223,7 +221,7 @@ export default function HomePage() {
                 <div className="product-card-body">
                   <span className="category">{product.category_name || 'Jewellery'}</span>
                   <h2>{product.name}</h2>
-                  <p>{product.details_pending_confirmation ? 'Specifications available on enquiry' : `${product.purity} · ${Number(product.weight_grams).toFixed(2)}g`}</p>
+                  {!product.details_pending_confirmation && <p>{Number(product.weight_grams).toFixed(2)}g</p>}
                   <strong>{product.price_formatted}</strong>
                 </div>
               </Link>

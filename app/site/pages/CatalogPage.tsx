@@ -32,7 +32,6 @@ export default function CatalogPage() {
   const [error, setError] = useState('');
   const sort = params.get('sort') ?? 'newest';
   const category = params.get('category') ?? 'all';
-  const selectedCategory = categories.find((item) => item.slug === category);
 
   useEffect(() => {
     apiGet<{ categories: Category[] }>('/api/categories')
@@ -81,7 +80,7 @@ export default function CatalogPage() {
       </div>
       <div className="catalog-toolbar">
         <form onSubmit={submitFilters}>
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, gemstone or SKU" aria-label="Search products" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or gemstone" aria-label="Search products" />
           <button type="submit">Search</button>
         </form>
         <select value={sort} onChange={(event) => updateParam('sort', event.target.value)} aria-label="Sort products">
@@ -96,10 +95,6 @@ export default function CatalogPage() {
         {categories.filter((item) => item.product_count > 0).map((item) => (
           <button key={item.id} className={category === item.slug ? 'active' : ''} onClick={() => updateParam('category', item.slug)}>{item.name}</button>
         ))}
-      </div>
-      <div className="collection-description" aria-live="polite">
-        <h2>{selectedCategory?.name ?? 'Explore Our Collections'}</h2>
-        <p>{selectedCategory?.description ?? 'Browse products from Deepa Gold.'}</p>
       </div>
       <div className="catalog-layout">
         <aside className="catalog-filters">
@@ -119,7 +114,7 @@ export default function CatalogPage() {
                     <div className="product-card-body">
                       <span className="category">{product.category_name || 'Jewellery'}</span>
                       <h2>{product.name}</h2>
-                      <p>{product.details_pending_confirmation ? 'Specifications available on enquiry' : `${product.purity} · ${Number(product.weight_grams).toFixed(2)}g`}</p>
+                      {!product.details_pending_confirmation && <p>{Number(product.weight_grams).toFixed(2)}g</p>}
                       <strong>{product.price_formatted}</strong>
                     </div>
                   </Link>
